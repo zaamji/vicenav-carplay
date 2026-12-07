@@ -18,8 +18,8 @@ targets:
       - path: ViceNav
         excludes:
           - "**/*.md"
-    resources:
-      - path: ViceNav/Resources/google_vice_style.json
+          - "Info.plist"
+          - "*.entitlements"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.personal.vicenav.carplay
