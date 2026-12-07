@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Required for CarPlay Maps app deployment on physical head units.
+       Request free personal/dev CarPlay Maps entitlement at developer.apple.com/contact/carplay/ -->
+  <key>com.apple.developer.carplay-maps</key>
+  <true/>
+</dict>
+</plist>

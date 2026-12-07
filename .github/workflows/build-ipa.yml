@@ -1,0 +1,89 @@
+name: Build CarPlay IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Inject Optional iOS Google Maps API Key Secret
+        if: ${{ secrets.GOOGLE_MAPS_IOS_API_KEY != '' }}
+        env:
+          GOOGLE_MAPS_IOS_API_KEY: ${{ secrets.GOOGLE_MAPS_IOS_API_KEY }}
+        run: |
+          /usr/libexec/PlistBuddy -c "Set :GMSApiKey $GOOGLE_MAPS_IOS_API_KEY" "ViceNav/Info.plist" || \
+          /usr/libexec/PlistBuddy -c "Add :GMSApiKey string $GOOGLE_MAPS_IOS_API_KEY" "ViceNav/Info.plist"
+
+      - name: Build Unsigned XCArchive
+        run: |
+          xcodebuild archive \
+            -project "ViceNav.xcodeproj" \
+            -scheme "ViceNav" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "./build/ViceNav.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package Unsigned IPA (for Feather / ESign / TrollStore / Sideloadly)
+        run: |
+          mkdir -p ./build/Payload
+          cp -R "./build/ViceNav.xcarchive/Products/Applications/ViceNav.app" ./build/Payload/
+          cd ./build && zip -r "ViceNav-unsigned.ipa" Payload
+
+      - name: Optional Cloud Signing (if Apple P12 + Provisioning Secrets are set)
+        if: ${{ secrets.APPLE_P12_BASE64 != '' && secrets.PROVISIONING_PROFILE_BASE64 != '' }}
+        env:
+          APPLE_P12_BASE64: ${{ secrets.APPLE_P12_BASE64 }}
+          APPLE_P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
+          PROVISIONING_PROFILE_BASE64: ${{ secrets.PROVISIONING_PROFILE_BASE64 }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
+          security create-keychain -p "temp_pass" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "temp_pass" "$KEYCHAIN_PATH"
+
+          echo "$APPLE_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          PROFILE_PATH="$HOME/Library/MobileDevice/Provisioning Profiles/carplay.mobileprovision"
+          echo "$PROVISIONING_PROFILE_BASE64" | base64 --decode > "$PROFILE_PATH"
+          UUID=$(/usr/libexec/PlistBuddy -c "Print UUID" /dev/stdin <<< "$(security cms -D -i "$PROFILE_PATH")")
+          cp "$PROFILE_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/${UUID}.mobileprovision"
+
+          xcodebuild archive \
+            -project "ViceNav.xcodeproj" \
+            -scheme "ViceNav" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "./build/ViceNav-signed.xcarchive"
+
+          xcodebuild -exportArchive \
+            -archivePath "./build/ViceNav-signed.xcarchive" \
+            -exportOptionsPlist "./ExportOptions.plist" \
+            -exportPath "./build/signed-ipa"
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ViceNav-unsigned-ipa
+          path: ./build/ViceNav-unsigned.ipa
+
+      - name: Upload Signed IPA Artifact
+        if: ${{ secrets.APPLE_P12_BASE64 != '' && secrets.PROVISIONING_PROFILE_BASE64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ViceNav-signed-ipa
+          path: ./build/signed-ipa/ViceNav.ipa
