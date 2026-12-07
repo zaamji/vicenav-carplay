@@ -4,11 +4,23 @@ on:
   push:
   workflow_dispatch:
 
+concurrency:
+  group: build-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-ipa:
-    runs-on: macos-15
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
+
+      - name: Select Latest Xcode
+        run: |
+          XCODE_LATEST=$(ls -d /Applications/Xcode_16*.app /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$XCODE_LATEST" ]; then
+            sudo xcode-select -s "$XCODE_LATEST/Contents/Developer"
+          fi
+          xcodebuild -version
 
       - name: Install XcodeGen
         run: |
