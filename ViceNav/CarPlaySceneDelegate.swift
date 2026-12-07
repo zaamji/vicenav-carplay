@@ -44,8 +44,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         template.leadingNavigationBarButtons = [searchBtn, tiltBtn]
         template.trailingNavigationBarButtons = [recenterBtn, endRouteBtn]
 
-        let panBtn = CPMapButton { [weak template] _ in
-            template?.showPanningInterface(animated: true)
+        let panBtn = CPMapButton { [weak self] _ in
+            self?.mapTemplate?.showPanningInterface(animated: true)
         }
         panBtn.image = UIImage(systemName: "hand.draw.fill")
 
