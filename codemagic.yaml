@@ -1,0 +1,44 @@
+workflows:
+  viceplay-carplay-ipa:
+    name: Build ViceNav CarPlay IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Install XcodeGen
+        script: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+      - name: Generate Xcode Project
+        script: xcodegen generate
+      - name: Inject Optional Google Maps iOS API Key
+        script: |
+          if [ -n "${GOOGLE_MAPS_IOS_API_KEY:-}" ]; then
+            /usr/libexec/PlistBuddy -c "Set :GMSApiKey $GOOGLE_MAPS_IOS_API_KEY" "ViceNav/Info.plist" || \
+            /usr/libexec/PlistBuddy -c "Add :GMSApiKey string $GOOGLE_MAPS_IOS_API_KEY" "ViceNav/Info.plist"
+          fi
+      - name: Build Unsigned iOS App
+        script: |
+          xcodebuild build \
+            -project "ViceNav.xcodeproj" \
+            -scheme "ViceNav" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "./build/DerivedData" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM="" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_ENTITLEMENTS=""
+      - name: Package Unsigned IPA
+        script: |
+          rm -rf ./build/Payload
+          mkdir -p ./build/Payload
+          cp -R "./build/DerivedData/Build/Products/Release-iphoneos/ViceNav.app" ./build/Payload/
+          cd ./build && zip -r "ViceNav-unsigned.ipa" Payload
+    artifacts:
+      - build/ViceNav-unsigned.ipa
