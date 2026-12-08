@@ -6,6 +6,9 @@ options:
   xcodeVersion: "16.0"
 
 packages:
+  MapLibre:
+    url: https://github.com/maplibre/maplibre-gl-native-distribution
+    from: 6.8.0
   GoogleMaps:
     url: https://github.com/googlemaps/ios-maps-sdk
     from: 9.0.0
@@ -32,6 +35,8 @@ targets:
         SWIFT_VERSION: "5.9"
         TARGETED_DEVICE_FAMILY: "1"
     dependencies:
+      - package: MapLibre
+        product: MapLibre
       - package: GoogleMaps
         product: GoogleMaps
       - sdk: CarPlay.framework

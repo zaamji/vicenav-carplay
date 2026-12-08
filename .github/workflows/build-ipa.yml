@@ -35,7 +35,7 @@ jobs:
             /usr/libexec/PlistBuddy -c "Set :GMSApiKey $GOOGLE_MAPS_IOS_API_KEY" "ViceNav/Info.plist" || \
             /usr/libexec/PlistBuddy -c "Add :GMSApiKey string $GOOGLE_MAPS_IOS_API_KEY" "ViceNav/Info.plist"
           else
-            echo "No GOOGLE_MAPS_IOS_API_KEY secret set; skipping Info.plist injection."
+            echo "No GOOGLE_MAPS_IOS_API_KEY secret set; ViceNav will render MapLibre 3D GTA 6 tiles automatically."
           fi
 
       - name: Build Unsigned iOS App

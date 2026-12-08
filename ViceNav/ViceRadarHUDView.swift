@@ -1,4 +1,5 @@
 import UIKit
+import MapLibre
 
 final class ViceRadarHUDView: UIView {
     private let speedBox = UIView()
@@ -130,6 +131,75 @@ enum VicePlayerArrowRenderer {
             routeColor.setFill()
             dot.fill()
         }
+    }
+}
+
+final class VicePlayerPuckView: MLNUserLocationAnnotationView {
+    private let arrowLayer = CAShapeLayer()
+
+    init(reuseIdentifier: String, arrowColor: UIColor, accentColor: UIColor) {
+        super.init(reuseIdentifier: reuseIdentifier)
+        frame = CGRect(x: 0, y: 0, width: 32, height: 32)
+
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: 16, y: 2))
+        path.addLine(to: CGPoint(x: 28, y: 28))
+        path.addLine(to: CGPoint(x: 16, y: 22))
+        path.addLine(to: CGPoint(x: 4, y: 28))
+        path.close()
+
+        arrowLayer.path = path.cgPath
+        arrowLayer.fillColor = arrowColor.cgColor
+        arrowLayer.strokeColor = accentColor.cgColor
+        arrowLayer.lineWidth = 2.2
+        layer.addSublayer(arrowLayer)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func update() {
+        if let heading = userLocation?.heading?.trueHeading, heading >= 0 {
+            let radians = CGFloat(heading * .pi / 180.0)
+            transform = CGAffineTransform(rotationAngle: radians)
+        }
+    }
+}
+
+final class ViceDestinationAnnotationView: MLNAnnotationView {
+    init(reuseIdentifier: String, accentColor: UIColor, routeColor: UIColor) {
+        super.init(reuseIdentifier: reuseIdentifier)
+        frame = CGRect(x: 0, y: 0, width: 34, height: 34)
+        centerOffset = CGVector(dx: 0, dy: -12)
+
+        let house = UIBezierPath()
+        house.move(to: CGPoint(x: 17, y: 3))
+        house.addLine(to: CGPoint(x: 29, y: 12.5))
+        house.addLine(to: CGPoint(x: 29, y: 27.5))
+        house.addLine(to: CGPoint(x: 20.5, y: 27.5))
+        house.addLine(to: CGPoint(x: 20.5, y: 19.5))
+        house.addLine(to: CGPoint(x: 13.5, y: 19.5))
+        house.addLine(to: CGPoint(x: 13.5, y: 27.5))
+        house.addLine(to: CGPoint(x: 5, y: 27.5))
+        house.addLine(to: CGPoint(x: 5, y: 12.5))
+        house.close()
+
+        let houseLayer = CAShapeLayer()
+        houseLayer.path = house.cgPath
+        houseLayer.fillColor = accentColor.cgColor
+        houseLayer.strokeColor = UIColor.white.cgColor
+        houseLayer.lineWidth = 2.0
+        layer.addSublayer(houseLayer)
+
+        let dotLayer = CAShapeLayer()
+        dotLayer.path = UIBezierPath(ovalIn: CGRect(x: 14.2, y: 10.7, width: 5.6, height: 5.6)).cgPath
+        dotLayer.fillColor = routeColor.cgColor
+        layer.addSublayer(dotLayer)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 }
 
