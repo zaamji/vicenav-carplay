@@ -31,6 +31,10 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
     private(set) var upcomingManeuver: CPManeuver?
     private(set) var stepTravelEstimates: CPTravelEstimates?
     private(set) var tripTravelEstimates: CPTravelEstimates?
+    private(set) var remainingSeconds: Double = 0
+    private(set) var remainingMeters: Double = 0
+    private(set) var currentManeuverText: String = ""
+    private(set) var currentManeuverDistanceMeters: Double = 0
     private(set) var lastLocation: CLLocation?
 
     private override init() {
@@ -119,6 +123,7 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
             let route = candidateRoutes[index]
             applyActiveRouteGeometry(route, startGuidance: false)
             NotificationCenter.default.post(name: .viceRouteDidUpdate, object: nil)
+            broadcastTelemetry()
         }
     }
 
@@ -128,6 +133,7 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
         } else if let route = activeRoute {
             applyActiveRouteGeometry(route, startGuidance: true)
         }
+        broadcastTelemetry()
     }
 
     func clearRoute() {
@@ -142,7 +148,12 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
         upcomingManeuver = nil
         stepTravelEstimates = nil
         tripTravelEstimates = nil
+        remainingSeconds = 0
+        remainingMeters = 0
+        currentManeuverText = ""
+        currentManeuverDistanceMeters = 0
         NotificationCenter.default.post(name: .viceRouteDidUpdate, object: nil)
+        broadcastTelemetry()
     }
 
     private func applyRoutes(
@@ -176,6 +187,7 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
             NotificationCenter.default.post(name: .viceTripPreviewReady, object: nil)
         }
         NotificationCenter.default.post(name: .viceRouteDidUpdate, object: nil)
+        broadcastTelemetry()
     }
 
     private func applyActiveRouteGeometry(_ route: MKRoute, startGuidance: Bool) {
@@ -189,6 +201,8 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
         route.polyline.getCoordinates(&coords, range: NSRange(location: 0, length: count))
         self.activeCoordinates = coords
         self.destinationCoordinate = coords.last
+        self.remainingSeconds = route.expectedTravelTime
+        self.remainingMeters = route.distance
 
         self.tripTravelEstimates = CPTravelEstimates(
             distanceRemaining: Measurement(value: route.distance, unit: UnitLength.meters),
@@ -196,8 +210,11 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
         )
 
         if let nextStep = activeSteps[safe: currentStepIndex] ?? route.steps.first {
+            let text = nextStep.instructions.isEmpty ? "Continue on route" : nextStep.instructions
+            self.currentManeuverText = text
+            self.currentManeuverDistanceMeters = nextStep.distance
             let maneuver = CPManeuver()
-            maneuver.instructionVariants = [nextStep.instructions.isEmpty ? "Continue on route" : nextStep.instructions]
+            maneuver.instructionVariants = [text]
             let stepEst = CPTravelEstimates(
                 distanceRemaining: Measurement(value: nextStep.distance, unit: UnitLength.meters),
                 timeRemaining: route.expectedTravelTime
@@ -221,9 +238,12 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
         }
 
         let speed = max(6.0, location.speed > 1 ? location.speed : 11.0)
+        let estSeconds = remainingToDest / speed
+        self.remainingMeters = remainingToDest
+        self.remainingSeconds = estSeconds
         self.tripTravelEstimates = CPTravelEstimates(
             distanceRemaining: Measurement(value: remainingToDest, unit: UnitLength.meters),
-            timeRemaining: remainingToDest / speed
+            timeRemaining: estSeconds
         )
 
         if let step = activeSteps[safe: currentStepIndex] {
@@ -237,8 +257,11 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
                 if distToTurn < 28 && currentStepIndex + 1 < activeSteps.count {
                     currentStepIndex += 1
                     let upcoming = activeSteps[currentStepIndex]
+                    let text = upcoming.instructions.isEmpty ? "Continue on route" : upcoming.instructions
+                    self.currentManeuverText = text
+                    self.currentManeuverDistanceMeters = upcoming.distance
                     let maneuver = CPManeuver()
-                    maneuver.instructionVariants = [upcoming.instructions.isEmpty ? "Continue on route" : upcoming.instructions]
+                    maneuver.instructionVariants = [text]
                     let est = CPTravelEstimates(
                         distanceRemaining: Measurement(value: upcoming.distance, unit: UnitLength.meters),
                         timeRemaining: upcoming.distance / speed
@@ -248,6 +271,7 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
                     self.stepTravelEstimates = est
                     speakInstruction(upcoming.instructions)
                 } else {
+                    self.currentManeuverDistanceMeters = distToTurn
                     self.stepTravelEstimates = CPTravelEstimates(
                         distanceRemaining: Measurement(value: distToTurn, unit: UnitLength.meters),
                         timeRemaining: distToTurn / speed
@@ -265,10 +289,32 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
         synthesizer.speak(utterance)
     }
 
+    private func broadcastTelemetry(location: CLLocation? = nil) {
+        let loc = location ?? lastLocation ?? locationManager.location
+        let speed = max(0, loc?.speed ?? 0)
+        var info: [String: Any] = [
+            "speed": speed,
+            "street": currentStreet,
+            "remainingSeconds": remainingSeconds,
+            "remainingMeters": remainingMeters,
+            "maneuverText": currentManeuverText,
+            "maneuverDistanceMeters": currentManeuverDistanceMeters
+        ]
+        if let loc = loc {
+            info["lat"] = loc.coordinate.latitude
+            info["lng"] = loc.coordinate.longitude
+            info["course"] = loc.course
+        }
+        NotificationCenter.default.post(
+            name: .viceTelemetryDidUpdate,
+            object: nil,
+            userInfo: info
+        )
+    }
+
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard let location = locations.last else { return }
         self.lastLocation = location
-        let speed = max(0, location.speed)
 
         if Date().timeIntervalSince(lastGeocodeTime) > 8 {
             lastGeocodeTime = Date()
@@ -280,18 +326,7 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
         }
 
         updateLiveGuidanceProgress(at: location)
-
-        NotificationCenter.default.post(
-            name: .viceTelemetryDidUpdate,
-            object: nil,
-            userInfo: [
-                "speed": speed,
-                "street": currentStreet,
-                "lat": location.coordinate.latitude,
-                "lng": location.coordinate.longitude,
-                "course": location.course
-            ]
-        )
+        broadcastTelemetry(location: location)
     }
 }
 

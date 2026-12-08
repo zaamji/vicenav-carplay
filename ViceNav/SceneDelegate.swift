@@ -26,19 +26,36 @@ final class PhoneCompanionViewController: UIViewController, UISearchBarDelegate,
     private var googlePolylines: [GMSPolyline] = []
     private var googleDestMarker: GMSMarker?
     private var mlDestAnnotation: MLNPointAnnotation?
+
+    // Top turn maneuver banner (IMG_3108 style)
+    private let turnBanner = UIView()
+    private let turnIconView = UIImageView()
+    private let turnDistanceLabel = UILabel()
+    private let turnStreetLabel = UILabel()
+
+    // Right-side floating circular controls (IMG_3107 / IMG_3108 style)
+    private let toggle3DButton = UIButton(type: .system)
+    private let recenterButton = UIButton(type: .system)
+    private var isTilted = true
+
+    // Bottom frosted dock ("Où aller ?" + live ETA + Stop)
+    private let bottomDock = UIView()
+    private let etaRow = UIView()
+    private let etaArrivalLabel = UILabel()
+    private let etaMinutesLabel = UILabel()
+    private let etaDistanceLabel = UILabel()
+    private let clearRouteButton = UIButton(type: .system)
     private let searchBar = UISearchBar()
     private let resultsTable = UITableView()
-    private let bottomCard = UIView()
-    private let statusLabel = UILabel()
-    private let recenterButton = UIButton(type: .system)
-    private let clearRouteButton = UIButton(type: .system)
+    private var dockBottomConstraint: NSLayoutConstraint?
+
     private var suggestions: [MKMapItem] = []
     private var searchTask: DispatchWorkItem?
     private var hasCenteredOnUser = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(hex: "#0D0C16")
+        view.backgroundColor = UIColor(hex: "#262238")
 
         let startCoord = NavigationEngine.shared.lastLocation?.coordinate
             ?? CLLocationCoordinate2D(latitude: 48.8566, longitude: 2.3522)
@@ -86,6 +103,12 @@ final class PhoneCompanionViewController: UIViewController, UISearchBarDelegate,
             name: .viceTelemetryDidUpdate,
             object: nil
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleKeyboardWillChange(_:)),
+            name: UIResponder.keyboardWillChangeFrameNotification,
+            object: nil
+        )
     }
 
     private func setupMapLibre(initialCoord: CLLocationCoordinate2D) {
@@ -111,98 +134,209 @@ final class PhoneCompanionViewController: UIViewController, UISearchBarDelegate,
     }
 
     private func setupFloatingHUD() {
-        searchBar.delegate = self
-        searchBar.placeholder = "Destination pour CarPlay (ou toucher la carte)..."
-        searchBar.searchBarStyle = .minimal
-        searchBar.translatesAutoresizingMaskIntoConstraints = false
-        searchBar.backgroundColor = UIColor(hex: "#0D0C16").withAlphaComponent(0.94)
-        searchBar.layer.cornerRadius = 14
-        searchBar.layer.borderWidth = 1.5
-        searchBar.layer.borderColor = UIColor(hex: "#FF3D8B").withAlphaComponent(0.7).cgColor
-        searchBar.searchTextField.textColor = .white
-        searchBar.searchTextField.attributedPlaceholder = NSAttributedString(
-            string: "Destination pour CarPlay (ou toucher la carte)...",
-            attributes: [.foregroundColor: UIColor.lightGray]
-        )
-        view.addSubview(searchBar)
+        let hudColor = UIColor(hex: "#0D0C16").withAlphaComponent(0.90)
+        let strokeColor = UIColor.white.withAlphaComponent(0.14).cgColor
 
-        resultsTable.translatesAutoresizingMaskIntoConstraints = false
-        resultsTable.dataSource = self
-        resultsTable.delegate = self
-        resultsTable.backgroundColor = UIColor(hex: "#0D0C16").withAlphaComponent(0.96)
-        resultsTable.layer.cornerRadius = 12
-        resultsTable.layer.borderWidth = 1
-        resultsTable.layer.borderColor = UIColor(hex: "#FF3D8B").withAlphaComponent(0.45).cgColor
-        resultsTable.separatorColor = UIColor.white.withAlphaComponent(0.12)
-        resultsTable.isHidden = true
-        view.addSubview(resultsTable)
+        // Top Maneuver Card (shown when routing)
+        turnBanner.translatesAutoresizingMaskIntoConstraints = false
+        turnBanner.backgroundColor = hudColor
+        turnBanner.layer.cornerRadius = 18
+        turnBanner.layer.borderWidth = 1
+        turnBanner.layer.borderColor = strokeColor
+        turnBanner.isHidden = true
+        view.addSubview(turnBanner)
+
+        turnIconView.translatesAutoresizingMaskIntoConstraints = false
+        turnIconView.image = UIImage(systemName: "arrow.turn.up.right")
+        turnIconView.tintColor = .white
+        turnIconView.contentMode = .scaleAspectFit
+        turnBanner.addSubview(turnIconView)
+
+        turnDistanceLabel.translatesAutoresizingMaskIntoConstraints = false
+        turnDistanceLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        turnDistanceLabel.textColor = UIColor.white.withAlphaComponent(0.75)
+        turnBanner.addSubview(turnDistanceLabel)
+
+        turnStreetLabel.translatesAutoresizingMaskIntoConstraints = false
+        turnStreetLabel.font = .systemFont(ofSize: 18, weight: .bold)
+        turnStreetLabel.textColor = .white
+        turnStreetLabel.lineBreakMode = .byTruncatingTail
+        turnBanner.addSubview(turnStreetLabel)
+
+        // Right-side Circular 3D & Recenter Buttons
+        var btn3DCfg = UIButton.Configuration.filled()
+        btn3DCfg.title = isTilted ? "3D" : "2D"
+        btn3DCfg.baseBackgroundColor = hudColor
+        btn3DCfg.baseForegroundColor = .white
+        btn3DCfg.cornerStyle = .capsule
+        btn3DCfg.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = UIFont.systemFont(ofSize: 13, weight: .bold)
+            return out
+        }
+        toggle3DButton.translatesAutoresizingMaskIntoConstraints = false
+        toggle3DButton.configuration = btn3DCfg
+        toggle3DButton.layer.borderWidth = 1
+        toggle3DButton.layer.borderColor = strokeColor
+        toggle3DButton.layer.cornerRadius = 22
+        toggle3DButton.addTarget(self, action: #selector(handleToggle3D), for: .touchUpInside)
+        view.addSubview(toggle3DButton)
 
         var recenterCfg = UIButton.Configuration.filled()
         recenterCfg.image = UIImage(systemName: "location.fill")
-        recenterCfg.baseBackgroundColor = UIColor(hex: "#0D0C16").withAlphaComponent(0.92)
-        recenterCfg.baseForegroundColor = UIColor(hex: "#00F0FF")
+        recenterCfg.baseBackgroundColor = hudColor
+        recenterCfg.baseForegroundColor = .white
         recenterCfg.cornerStyle = .capsule
         recenterButton.translatesAutoresizingMaskIntoConstraints = false
         recenterButton.configuration = recenterCfg
-        recenterButton.layer.borderWidth = 1.5
-        recenterButton.layer.borderColor = UIColor(hex: "#00F0FF").withAlphaComponent(0.6).cgColor
+        recenterButton.layer.borderWidth = 1
+        recenterButton.layer.borderColor = strokeColor
         recenterButton.layer.cornerRadius = 22
         recenterButton.addTarget(self, action: #selector(handleRecenter), for: .touchUpInside)
         view.addSubview(recenterButton)
 
-        bottomCard.translatesAutoresizingMaskIntoConstraints = false
-        bottomCard.backgroundColor = UIColor(hex: "#0D0C16").withAlphaComponent(0.94)
-        bottomCard.layer.cornerRadius = 14
-        bottomCard.layer.borderWidth = 1.5
-        bottomCard.layer.borderColor = UIColor(hex: "#FF3D8B").withAlphaComponent(0.6).cgColor
-        view.addSubview(bottomCard)
+        // Autocomplete Dropdown Table (anchors above bottomDock)
+        resultsTable.translatesAutoresizingMaskIntoConstraints = false
+        resultsTable.dataSource = self
+        resultsTable.delegate = self
+        resultsTable.backgroundColor = UIColor(hex: "#0D0C16").withAlphaComponent(0.96)
+        resultsTable.layer.cornerRadius = 16
+        resultsTable.layer.borderWidth = 1
+        resultsTable.layer.borderColor = strokeColor
+        resultsTable.separatorColor = UIColor.white.withAlphaComponent(0.1)
+        resultsTable.isHidden = true
+        view.addSubview(resultsTable)
 
-        statusLabel.translatesAutoresizingMaskIntoConstraints = false
-        statusLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        statusLabel.textColor = .white
-        statusLabel.numberOfLines = 2
-        statusLabel.text = "CarPlay prêt · Touchez la carte ou recherchez une destination"
-        bottomCard.addSubview(statusLabel)
+        // Bottom Frosted Dock ("Où aller ?" + live ETA)
+        bottomDock.translatesAutoresizingMaskIntoConstraints = false
+        bottomDock.backgroundColor = hudColor
+        bottomDock.layer.cornerRadius = 22
+        bottomDock.layer.borderWidth = 1
+        bottomDock.layer.borderColor = strokeColor
+        view.addSubview(bottomDock)
+
+        etaRow.translatesAutoresizingMaskIntoConstraints = false
+        etaRow.isHidden = true
+
+        etaArrivalLabel.translatesAutoresizingMaskIntoConstraints = false
+        etaArrivalLabel.font = .monospacedDigitSystemFont(ofSize: 18, weight: .bold)
+        etaArrivalLabel.textColor = .white
+
+        etaMinutesLabel.translatesAutoresizingMaskIntoConstraints = false
+        etaMinutesLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        etaMinutesLabel.textColor = UIColor.white.withAlphaComponent(0.8)
+
+        etaDistanceLabel.translatesAutoresizingMaskIntoConstraints = false
+        etaDistanceLabel.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+        etaDistanceLabel.textColor = UIColor.white.withAlphaComponent(0.8)
 
         var clearCfg = UIButton.Configuration.filled()
         clearCfg.title = "Stop"
         clearCfg.baseBackgroundColor = UIColor(hex: "#FF3D8B")
         clearCfg.baseForegroundColor = .white
-        clearCfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12)
-        clearCfg.cornerStyle = .medium
+        clearCfg.contentInsets = NSDirectionalEdgeInsets(top: 5, leading: 12, bottom: 5, trailing: 12)
+        clearCfg.cornerStyle = .capsule
         clearRouteButton.translatesAutoresizingMaskIntoConstraints = false
         clearRouteButton.configuration = clearCfg
-        clearRouteButton.isHidden = true
         clearRouteButton.addTarget(self, action: #selector(handleEndRoute), for: .touchUpInside)
-        bottomCard.addSubview(clearRouteButton)
+
+        etaRow.addSubview(etaArrivalLabel)
+        etaRow.addSubview(etaMinutesLabel)
+        etaRow.addSubview(etaDistanceLabel)
+        etaRow.addSubview(clearRouteButton)
+
+        searchBar.delegate = self
+        searchBar.placeholder = "Où aller ?"
+        searchBar.searchBarStyle = .minimal
+        searchBar.translatesAutoresizingMaskIntoConstraints = false
+        searchBar.searchTextField.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        searchBar.searchTextField.textColor = .white
+        searchBar.searchTextField.leftView?.tintColor = UIColor.white.withAlphaComponent(0.75)
+        searchBar.searchTextField.attributedPlaceholder = NSAttributedString(
+            string: "Où aller ?",
+            attributes: [.foregroundColor: UIColor.white.withAlphaComponent(0.65)]
+        )
+
+        let dockStack = UIStackView(arrangedSubviews: [etaRow, searchBar])
+        dockStack.translatesAutoresizingMaskIntoConstraints = false
+        dockStack.axis = .vertical
+        dockStack.spacing = 4
+        bottomDock.addSubview(dockStack)
+
+        let bottomConstraint = bottomDock.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10)
+        self.dockBottomConstraint = bottomConstraint
 
         NSLayoutConstraint.activate([
-            searchBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
-            searchBar.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
-            searchBar.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            turnBanner.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 10),
+            turnBanner.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            turnBanner.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            turnBanner.heightAnchor.constraint(greaterThanOrEqualToConstant: 64),
 
-            resultsTable.topAnchor.constraint(equalTo: searchBar.bottomAnchor, constant: 6),
-            resultsTable.leadingAnchor.constraint(equalTo: searchBar.leadingAnchor),
-            resultsTable.trailingAnchor.constraint(equalTo: searchBar.trailingAnchor),
-            resultsTable.heightAnchor.constraint(lessThanOrEqualToConstant: 240),
+            turnIconView.leadingAnchor.constraint(equalTo: turnBanner.leadingAnchor, constant: 16),
+            turnIconView.centerYAnchor.constraint(equalTo: turnBanner.centerYAnchor),
+            turnIconView.widthAnchor.constraint(equalToConstant: 26),
+            turnIconView.heightAnchor.constraint(equalToConstant: 26),
+
+            turnDistanceLabel.topAnchor.constraint(equalTo: turnBanner.topAnchor, constant: 11),
+            turnDistanceLabel.leadingAnchor.constraint(equalTo: turnIconView.trailingAnchor, constant: 14),
+            turnDistanceLabel.trailingAnchor.constraint(equalTo: turnBanner.trailingAnchor, constant: -14),
+
+            turnStreetLabel.topAnchor.constraint(equalTo: turnDistanceLabel.bottomAnchor, constant: 2),
+            turnStreetLabel.leadingAnchor.constraint(equalTo: turnDistanceLabel.leadingAnchor),
+            turnStreetLabel.trailingAnchor.constraint(equalTo: turnBanner.trailingAnchor, constant: -14),
+            turnStreetLabel.bottomAnchor.constraint(equalTo: turnBanner.bottomAnchor, constant: -11),
 
             recenterButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
-            recenterButton.bottomAnchor.constraint(equalTo: bottomCard.topAnchor, constant: -12),
+            recenterButton.bottomAnchor.constraint(equalTo: bottomDock.topAnchor, constant: -14),
             recenterButton.widthAnchor.constraint(equalToConstant: 44),
             recenterButton.heightAnchor.constraint(equalToConstant: 44),
 
-            bottomCard.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
-            bottomCard.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
-            bottomCard.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -10),
+            toggle3DButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            toggle3DButton.bottomAnchor.constraint(equalTo: recenterButton.topAnchor, constant: -10),
+            toggle3DButton.widthAnchor.constraint(equalToConstant: 44),
+            toggle3DButton.heightAnchor.constraint(equalToConstant: 44),
 
-            statusLabel.topAnchor.constraint(equalTo: bottomCard.topAnchor, constant: 12),
-            statusLabel.bottomAnchor.constraint(equalTo: bottomCard.bottomAnchor, constant: -12),
-            statusLabel.leadingAnchor.constraint(equalTo: bottomCard.leadingAnchor, constant: 14),
-            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: clearRouteButton.leadingAnchor, constant: -10),
+            resultsTable.bottomAnchor.constraint(equalTo: bottomDock.topAnchor, constant: -8),
+            resultsTable.leadingAnchor.constraint(equalTo: bottomDock.leadingAnchor),
+            resultsTable.trailingAnchor.constraint(equalTo: bottomDock.trailingAnchor),
+            resultsTable.heightAnchor.constraint(lessThanOrEqualToConstant: 230),
 
-            clearRouteButton.centerYAnchor.constraint(equalTo: bottomCard.centerYAnchor),
-            clearRouteButton.trailingAnchor.constraint(equalTo: bottomCard.trailingAnchor, constant: -12)
+            bottomDock.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            bottomDock.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            bottomConstraint,
+
+            dockStack.topAnchor.constraint(equalTo: bottomDock.topAnchor, constant: 6),
+            dockStack.bottomAnchor.constraint(equalTo: bottomDock.bottomAnchor, constant: -6),
+            dockStack.leadingAnchor.constraint(equalTo: bottomDock.leadingAnchor, constant: 8),
+            dockStack.trailingAnchor.constraint(equalTo: bottomDock.trailingAnchor, constant: -8),
+
+            etaRow.heightAnchor.constraint(equalToConstant: 38),
+
+            etaArrivalLabel.leadingAnchor.constraint(equalTo: etaRow.leadingAnchor, constant: 8),
+            etaArrivalLabel.centerYAnchor.constraint(equalTo: etaRow.centerYAnchor),
+
+            etaMinutesLabel.leadingAnchor.constraint(equalTo: etaArrivalLabel.trailingAnchor, constant: 12),
+            etaMinutesLabel.centerYAnchor.constraint(equalTo: etaRow.centerYAnchor),
+
+            etaDistanceLabel.leadingAnchor.constraint(equalTo: etaMinutesLabel.trailingAnchor, constant: 10),
+            etaDistanceLabel.centerYAnchor.constraint(equalTo: etaRow.centerYAnchor),
+
+            clearRouteButton.trailingAnchor.constraint(equalTo: etaRow.trailingAnchor, constant: -4),
+            clearRouteButton.centerYAnchor.constraint(equalTo: etaRow.centerYAnchor),
+
+            searchBar.heightAnchor.constraint(equalToConstant: 48)
         ])
+    }
+
+    @objc private func handleKeyboardWillChange(_ notification: Notification) {
+        guard let userInfo = notification.userInfo,
+              let endFrame = userInfo[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+        let isHidden = endFrame.origin.y >= UIScreen.main.bounds.height - 20
+        let bottomPad: CGFloat = isHidden ? -10 : -(endFrame.height - view.safeAreaInsets.bottom + 8)
+        dockBottomConstraint?.constant = bottomPad
+        UIView.animate(withDuration: 0.25) {
+            self.view.layoutIfNeeded()
+        }
     }
 
     func searchBar(_ searchBar: UISearchBar, textDidChange searchText: String) {
@@ -231,15 +365,12 @@ final class PhoneCompanionViewController: UIViewController, UISearchBarDelegate,
         searchBar.resignFirstResponder()
         guard let query = searchBar.text, !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         resultsTable.isHidden = true
-        statusLabel.text = "Calcul itinéraire vers \(query)..."
         NavigationEngine.shared.calculateRoute(query: query) { [weak self] result in
             DispatchQueue.main.async {
-                switch result {
-                case .success(let routeName):
-                    self?.statusLabel.text = "Vers \(routeName) · Synchronisé sur CarPlay"
-                    self?.clearRouteButton.isHidden = false
-                case .failure(let error):
-                    self?.statusLabel.text = "Erreur : \(error.localizedDescription)"
+                if case .success(let routeName) = result {
+                    self?.turnStreetLabel.text = routeName
+                    self?.turnBanner.isHidden = false
+                    self?.etaRow.isHidden = false
                 }
             }
         }
@@ -275,9 +406,11 @@ final class PhoneCompanionViewController: UIViewController, UISearchBarDelegate,
     }
 
     @objc private func handleMapTap(_ gesture: UITapGestureRecognizer) {
+        if searchBar.isFirstResponder {
+            searchBar.resignFirstResponder()
+        }
         guard resultsTable.isHidden else {
             resultsTable.isHidden = true
-            searchBar.resignFirstResponder()
             return
         }
         guard let mlMap = mapLibreView else { return }
@@ -287,9 +420,11 @@ final class PhoneCompanionViewController: UIViewController, UISearchBarDelegate,
     }
 
     func mapView(_ mapView: GMSMapView, didTapAt coordinate: CLLocationCoordinate2D) {
+        if searchBar.isFirstResponder {
+            searchBar.resignFirstResponder()
+        }
         if !resultsTable.isHidden {
             resultsTable.isHidden = true
-            searchBar.resignFirstResponder()
             return
         }
         routeToCoordinate(coordinate)
@@ -301,25 +436,43 @@ final class PhoneCompanionViewController: UIViewController, UISearchBarDelegate,
     }
 
     private func routeToMapItem(_ item: MKMapItem) {
-        statusLabel.text = "Calcul vers \(item.name ?? "Destination")..."
         NavigationEngine.shared.calculateRoute(to: item, previewOnly: false) { [weak self] result in
             DispatchQueue.main.async {
-                switch result {
-                case .success(let routeName):
-                    self?.statusLabel.text = "Vers \(routeName) · Envoyé vers CarPlay"
-                    self?.clearRouteButton.isHidden = false
-                case .failure(let error):
-                    self?.statusLabel.text = "Erreur : \(error.localizedDescription)"
+                if case .success(let routeName) = result {
+                    self?.turnStreetLabel.text = routeName
+                    self?.turnBanner.isHidden = false
+                    self?.etaRow.isHidden = false
                 }
             }
         }
     }
 
+    @objc private func handleToggle3D() {
+        isTilted.toggle()
+        toggle3DButton.configuration?.title = isTilted ? "3D" : "2D"
+        let nextPitch: CGFloat = isTilted ? 58 : 0
+        if let mlMap = mapLibreView {
+            let cam = mlMap.camera
+            cam.pitch = nextPitch
+            mlMap.setCamera(cam, animated: true)
+        }
+        if let gmsMap = googleMapView {
+            let current = gmsMap.camera
+            let updated = GMSCameraPosition(
+                latitude: current.target.latitude,
+                longitude: current.target.longitude,
+                zoom: current.zoom,
+                bearing: current.bearing,
+                viewingAngle: Double(nextPitch)
+            )
+            gmsMap.animate(to: updated)
+        }    }
+
     @objc private func handleRecenter() {
         if let mlMap = mapLibreView {
             mlMap.userTrackingMode = .followWithCourse
             let cam = mlMap.camera
-            cam.pitch = 58
+            cam.pitch = isTilted ? 58 : 0
             mlMap.setCamera(cam, animated: true)
         }
         if let gmsMap = googleMapView, let loc = NavigationEngine.shared.lastLocation?.coordinate {
@@ -328,15 +481,16 @@ final class PhoneCompanionViewController: UIViewController, UISearchBarDelegate,
                 longitude: loc.longitude,
                 zoom: Float(16.6),
                 bearing: gmsMap.camera.bearing,
-                viewingAngle: 58
+                viewingAngle: isTilted ? 58 : 0
             )
             gmsMap.animate(to: cam)
         }    }
 
     @objc private func handleEndRoute() {
         NavigationEngine.shared.clearRoute()
-        clearRouteButton.isHidden = true
-        statusLabel.text = "CarPlay prêt · Touchez la carte ou recherchez une destination"
+        turnBanner.isHidden = true
+        etaRow.isHidden = true
+        searchBar.text = nil
     }
 
     func mapView(_ mapView: MLNMapView, didFinishLoading style: MLNStyle) {
@@ -359,22 +513,44 @@ final class PhoneCompanionViewController: UIViewController, UISearchBarDelegate,
     }
 
     @objc private func handleTelemetry(_ notification: Notification) {
-        guard !hasCenteredOnUser,
-              let lat = notification.userInfo?["lat"] as? Double,
-              let lng = notification.userInfo?["lng"] as? Double else { return }
-        hasCenteredOnUser = true
-        let coord = CLLocationCoordinate2D(latitude: lat, longitude: lng)
-        mapLibreView?.setCenter(coord, zoomLevel: 16.6, animated: false)
-        if let gmsMap = googleMapView {
-            let cam = GMSCameraPosition(
-                latitude: coord.latitude,
-                longitude: coord.longitude,
-                zoom: Float(16.6),
-                bearing: 0,
-                viewingAngle: 58
-            )
-            gmsMap.moveCamera(GMSCameraUpdate.setCamera(cam))
-        }    }
+        if !hasCenteredOnUser,
+           let lat = notification.userInfo?["lat"] as? Double,
+           let lng = notification.userInfo?["lng"] as? Double {
+            hasCenteredOnUser = true
+            let coord = CLLocationCoordinate2D(latitude: lat, longitude: lng)
+            mapLibreView?.setCenter(coord, zoomLevel: 16.6, animated: false)
+            if let gmsMap = googleMapView {
+                let cam = GMSCameraPosition(
+                    latitude: coord.latitude,
+                    longitude: coord.longitude,
+                    zoom: Float(16.6),
+                    bearing: 0,
+                    viewingAngle: 58
+                )
+                gmsMap.moveCamera(GMSCameraUpdate.setCamera(cam))
+            }        }
+
+        let remSec = notification.userInfo?["remainingSeconds"] as? Double ?? 0
+        let remMeters = notification.userInfo?["remainingMeters"] as? Double ?? 0
+        let maneuverText = notification.userInfo?["maneuverText"] as? String ?? ""
+        let maneuverDist = notification.userInfo?["maneuverDistanceMeters"] as? Double ?? 0
+
+        if remSec > 0 && remMeters > 0 {
+            turnBanner.isHidden = false
+            etaRow.isHidden = false
+            turnDistanceLabel.text = "\(max(10, Int(round(maneuverDist)))) m"
+            turnStreetLabel.text = maneuverText.isEmpty ? "Continue" : maneuverText
+
+            let formatter = DateFormatter()
+            formatter.dateFormat = "HH:mm"
+            etaArrivalLabel.text = formatter.string(from: Date().addingTimeInterval(remSec))
+            etaMinutesLabel.text = "\(max(1, Int(round(remSec / 60.0)))) min"
+            etaDistanceLabel.text = String(format: "%.1f km", remMeters / 1000.0).replacingOccurrences(of: ".", with: ",")
+        } else if NavigationEngine.shared.activeCoordinates.isEmpty {
+            turnBanner.isHidden = true
+            etaRow.isHidden = true
+        }
+    }
 
     @objc private func syncRouteLayer() {
         let coords = NavigationEngine.shared.activeCoordinates

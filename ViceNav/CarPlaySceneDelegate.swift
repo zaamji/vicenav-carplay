@@ -428,7 +428,15 @@ final class ViceCarPlayMapViewController: UIViewController, MLNMapViewDelegate, 
             displaySpeed = max(0, Int(round(speedMps * 3.6)))
         }
 
-        radarHUD.update(speed: displaySpeed, unit: "KM/H", streetName: street)
+        let remSec = notification.userInfo?["remainingSeconds"] as? Double
+        let remMeters = notification.userInfo?["remainingMeters"] as? Double
+        radarHUD.update(
+            speed: displaySpeed,
+            unit: "KM/H",
+            streetName: street,
+            remainingSeconds: remSec,
+            remainingMeters: remMeters
+        )
 
         if mapView.userTrackingMode == .followWithCourse {
             let targetZoom: Double = speedMps > 20 ? 15.2 : 16.6
@@ -666,7 +674,15 @@ final class ViceGoogleCarPlayMapViewController: UIViewController, ViceCarPlayMap
             displaySpeed = max(0, Int(round(speedMps * 3.6)))
         }
 
-        radarHUD.update(speed: displaySpeed, unit: "KM/H", streetName: street)
+        let remSec = notification.userInfo?["remainingSeconds"] as? Double
+        let remMeters = notification.userInfo?["remainingMeters"] as? Double
+        radarHUD.update(
+            speed: displaySpeed,
+            unit: "KM/H",
+            streetName: street,
+            remainingSeconds: remSec,
+            remainingMeters: remMeters
+        )
     }
 }
 

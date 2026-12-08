@@ -42,6 +42,8 @@
       <key>UIWindowSceneSessionRoleApplication</key>
       <array>
         <dict>
+          <key>UISceneClassName</key>
+          <string>UIWindowScene</string>
           <key>UISceneConfigurationName</key>
           <string>PhoneScene</string>
           <key>UISceneDelegateClassName</key>
@@ -51,6 +53,8 @@
       <key>CPTemplateApplicationSceneSessionRoleApplication</key>
       <array>
         <dict>
+          <key>UISceneClassName</key>
+          <string>CPTemplateApplicationScene</string>
           <key>UISceneConfigurationName</key>
           <string>CarPlayScene</string>
           <key>UISceneDelegateClassName</key>

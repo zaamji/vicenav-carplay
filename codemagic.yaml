@@ -11,8 +11,35 @@ workflows:
           if ! command -v xcodegen >/dev/null 2>&1; then
             brew install xcodegen
           fi
-      - name: Generate Xcode Project
-        script: xcodegen generate
+      - name: Generate AppIcon & Xcode Project
+        script: |
+          cat << 'EOF' > /tmp/gen_vice_icon.swift
+          import AppKit
+          let size = 1024
+          let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+          NSGraphicsContext.saveGraphicsState()
+          NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+          NSColor(calibratedRed: 0.08, green: 0.09, blue: 0.11, alpha: 1.0).setFill()
+          NSBezierPath(rect: NSRect(x: 0, y: 0, width: size, height: size)).fill()
+          let ring = NSBezierPath(ovalIn: NSRect(x: 212, y: 212, width: 600, height: 600))
+          NSColor(calibratedRed: 0.93, green: 0.28, blue: 0.60, alpha: 1.0).setStroke()
+          ring.lineWidth = 42
+          ring.stroke()
+          let arrow = NSBezierPath()
+          arrow.move(to: NSPoint(x: 512, y: 740))
+          arrow.line(to: NSPoint(x: 682, y: 310))
+          arrow.line(to: NSPoint(x: 512, y: 396))
+          arrow.line(to: NSPoint(x: 342, y: 310))
+          arrow.close()
+          NSColor.white.setFill()
+          arrow.fill()
+          NSGraphicsContext.restoreGraphicsState()
+          if let data = rep.representation(using: .png, properties: [:]) {
+              try? data.write(to: URL(fileURLWithPath: "ViceNav/Assets.xcassets/AppIcon.appiconset/AppIcon.png"))
+          }
+          EOF
+          swift /tmp/gen_vice_icon.swift
+          xcodegen generate
       - name: Inject Optional Google Maps iOS API Key
         script: |
           if [ -n "${GOOGLE_MAPS_IOS_API_KEY:-}" ]; then
@@ -34,11 +61,20 @@ workflows:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_ENTITLEMENTS=""
-      - name: Package Unsigned IPA (ZIP for iPhone Safari Download)
+      - name: Package Feather & TrollStore CarPlay IPAs
         script: |
-          rm -rf ./build/Payload
-          mkdir -p ./build/Payload
+          rm -rf ./build/Payload ./build/Payload-TS
+          mkdir -p ./build/Payload ./build/Payload-TS/Payload
           cp -R "./build/DerivedData/Build/Products/Release-iphoneos/ViceNav.app" ./build/Payload/
-          cd ./build && zip -r "ViceNav-unsigned.ipa" Payload && zip -j "ViceNav-unsigned-ipa.zip" "ViceNav-unsigned.ipa"
+          (cd ./build && zip -r "ViceNav-unsigned.ipa" Payload && zip -j "ViceNav-unsigned-ipa.zip" "ViceNav-unsigned.ipa")
+
+          cp -R "./build/DerivedData/Build/Products/Release-iphoneos/ViceNav.app" ./build/Payload-TS/Payload/
+          if [ -d "./build/Payload-TS/Payload/ViceNav.app/Frameworks" ]; then
+            find "./build/Payload-TS/Payload/ViceNav.app/Frameworks" -maxdepth 2 \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign - {} \;
+          fi
+          codesign --force --sign - --entitlements "ViceNav/ViceNav.entitlements" "./build/Payload-TS/Payload/ViceNav.app"
+          (cd ./build/Payload-TS && zip -r "../ViceNav-trollstore-carplay.ipa" Payload)
+          (cd ./build && zip -j "ViceNav-trollstore-carplay-ipa.zip" "ViceNav-trollstore-carplay.ipa")
     artifacts:
       - build/ViceNav-unsigned-ipa.zip
+      - build/ViceNav-trollstore-carplay-ipa.zip
