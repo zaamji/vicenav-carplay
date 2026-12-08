@@ -112,7 +112,7 @@ final class NavigationEngine: NSObject, CLLocationManagerDelegate {
         let destItem = MKMapItem(placemark: destPlacemark)
         destItem.name = destinationName
 
-        let travelTime = Measurement(value: route.expectedTravelTime, unit: UnitDuration.seconds)
+        let travelTime: TimeInterval = route.expectedTravelTime
         let distance = Measurement(value: route.distance, unit: UnitLength.meters)
         let estimate = CPTravelEstimates(distanceRemaining: distance, timeRemaining: travelTime)
         let choice = CPRouteChoice(
