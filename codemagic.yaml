@@ -34,11 +34,11 @@ workflows:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGN_ENTITLEMENTS=""
-      - name: Package Unsigned IPA
+      - name: Package Unsigned IPA (ZIP for iPhone Safari Download)
         script: |
           rm -rf ./build/Payload
           mkdir -p ./build/Payload
           cp -R "./build/DerivedData/Build/Products/Release-iphoneos/ViceNav.app" ./build/Payload/
-          cd ./build && zip -r "ViceNav-unsigned.ipa" Payload
+          cd ./build && zip -r "ViceNav-unsigned.ipa" Payload && zip -j "ViceNav-unsigned-ipa.zip" "ViceNav-unsigned.ipa"
     artifacts:
-      - build/ViceNav-unsigned.ipa
+      - build/ViceNav-unsigned-ipa.zip
